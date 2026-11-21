@@ -49,6 +49,7 @@
 <script src="{{ asset('vendor/html5-qrcode/html5-qrcode.min.js') }}"></script>
 <script>
 const lookupUrl = '{{route('revision.scan.lookup',$resguardo)}}';
+const reassignBase = '{{url('/revision/resguardos/'.$resguardo->Id_Resguardo.'/reasignar')}}';
 const token = '{{csrf_token()}}';
 let total = {{$items->count()}};
 let reviewed = {{$items->where('Revisado', true)->count()}};
@@ -59,7 +60,7 @@ function show(type, text) {
   msg.className = 'alert ' + type;
   msg.textContent = text;
   clearTimeout(window.mt);
-  window.mt = setTimeout(() => msg.style.display = 'none', 5000);
+  window.mt = setTimeout(() => msg.style.display = 'none', 6000);
 }
 
 function update() {
@@ -103,17 +104,65 @@ function render(a) {
   p.append(imageNode, info);
 }
 
+function markReviewed(article) {
+  const el = document.getElementById('item-' + article.id);
+  if (el) {
+    el.classList.add('reviewed');
+    el.querySelector('.state').textContent = '✓ Revisado';
+    return;
+  }
+  const row = document.createElement('div');
+  row.id = 'item-' + article.id;
+  row.className = 'expected-item reviewed';
+  const left = document.createElement('div');
+  const s = document.createElement('strong');
+  s.textContent = article.descripcion || 'Artículo';
+  const sm = document.createElement('small');
+  sm.textContent = article.codigo || article.serie || 'Sin código';
+  left.append(s, sm);
+  const st = document.createElement('span');
+  st.className = 'state';
+  st.textContent = '✓ Revisado';
+  row.append(left, st);
+  document.querySelector('.expected-list').appendChild(row);
+}
+
+// Pregunta si se quiere cambiar el artículo de sitio (C -> D) y, si acepta, lo reasigna.
+async function preguntarReasignar(d) {
+  const origen = d.actual_location || 'otra ubicación';
+  const destino = d.expected_location;
+  show('warning', d.message + ' Ubicación registrada: ' + origen + '.');
+
+  const ok = confirm(
+    'El artículo "' + (d.article.descripcion || '') + '" está registrado en ' + origen + '.\n\n' +
+    '¿Quieres cambiarlo de sitio a ' + destino + ' y marcarlo como revisado?'
+  );
+  if (!ok) return;
+
+  const rr = await fetch(reassignBase + '/' + d.article.id, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token, 'Accept': 'application/json' },
+    body: JSON.stringify({ confirmacion: true })
+  });
+  const rd = await rr.json();
+  if (!rd.ok) {
+    show('danger', rd.message || 'No se pudo reasignar.');
+    return;
+  }
+  if (rd.created) total += 1;
+  reviewed = Math.min(reviewed + 1, total);
+  markReviewed(d.article);
+  show('ok', 'Artículo movido de ' + origen + ' a ' + destino + ' y marcado como revisado.');
+  update();
+}
+
 async function lookup(code) {
   if (!code) return;
 
   try {
     const r = await fetch(lookupUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-CSRF-TOKEN': token,
-        'Accept': 'application/json'
-      },
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token, 'Accept': 'application/json' },
       body: JSON.stringify({ codigo: code })
     });
 
@@ -122,11 +171,7 @@ async function lookup(code) {
 
     if (d.type === 'reviewed') {
       reviewed = Math.min(reviewed + 1, total);
-      const el = document.getElementById('item-' + d.article.id);
-      if (el) {
-        el.classList.add('reviewed');
-        el.querySelector('.state').textContent = '✓ Revisado';
-      }
+      markReviewed(d.article);
       show('ok', d.message || 'Artículo revisado correctamente.');
       update();
       return;
@@ -138,86 +183,17 @@ async function lookup(code) {
     }
 
     if (d.type === 'wrong_location') {
-      show('warning', d.message + ' Ubicación registrada: ' + d.actual_location + '.');
-      const ok = confirm('El artículo está registrado en ' + d.actual_location + '. ¿Reasignarlo a ' + d.expected_location + ' y marcarlo como revisado?');
-      if (ok) {
-        const rr = await fetch('{{url('/revision/resguardos')}}/' + {{$resguardo->Id_Resguardo}} + '/reasignar/' + d.article.id, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': token,
-            'Accept': 'application/json'
-          },
-          body: JSON.stringify({ confirmacion: true })
-        });
-        const rd = await rr.json();
-        if (rd.ok) {
-          if (rd.created) {
-            total += 1;
-          }
-          reviewed = Math.min(reviewed + 1, total);
-          const item = document.getElementById('item-' + d.article.id);
-          if (item) {
-            item.classList.add('reviewed');
-            item.querySelector('.state').textContent = '✓ Revisado';
-          } else {
-            const list = document.querySelector('.expected-list');
-            const row = document.createElement('div');
-            row.id = 'item-' + d.article.id;
-            row.className = 'expected-item reviewed';
-            row.innerHTML = '<div><strong>' + (d.article.descripcion || 'Artículo') + '</strong><small>' + (d.article.codigo || d.article.serie || 'Sin código') + '</small></div><span class="state">✓ Revisado</span>';
-            list.appendChild(row);
-          }
-          show('ok', rd.message || 'Ubicación reasignada correctamente.');
-          update();
-        } else {
-          show('danger', rd.message || 'No se pudo reasignar.');
-        }
-      }
+      await preguntarReasignar(d);
       return;
     }
 
     if (d.type === 'not_expected') {
-      const assigned = (d.assigned_employee || d.employee || 'sin empleado asignado');
-      if ((d.actual_location || d.expected_location) && (d.actual_location === d.expected_location || !d.actual_location || !d.expected_location)) {
-        show('warning', 'Este artículo está asignado a ' + assigned + ' y no pertenece a este resguardo');
+      const distinta = d.actual_location !== d.expected_location;
+      if (distinta) {
+        await preguntarReasignar(d);
       } else {
-        show('warning', d.message + ' Ubicación registrada: ' + (d.actual_location || 'sin ubicación') + '.');
-        const ok = confirm('El artículo está registrado en ' + (d.actual_location || 'otra ubicación') + '. ¿Reasignarlo a ' + d.expected_location + ' y marcarlo como revisado?');
-        if (ok) {
-          const rr = await fetch('{{url('/revision/resguardos')}}/' + {{$resguardo->Id_Resguardo}} + '/reasignar/' + d.article.id, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-CSRF-TOKEN': token,
-              'Accept': 'application/json'
-            },
-            body: JSON.stringify({ confirmacion: true })
-          });
-          const rd = await rr.json();
-          if (rd.ok) {
-            if (rd.created) {
-              total += 1;
-            }
-            reviewed = Math.min(reviewed + 1, total);
-            const item = document.getElementById('item-' + d.article.id);
-            if (item) {
-              item.classList.add('reviewed');
-              item.querySelector('.state').textContent = '✓ Revisado';
-            } else {
-              const list = document.querySelector('.expected-list');
-              const row = document.createElement('div');
-              row.id = 'item-' + d.article.id;
-              row.className = 'expected-item reviewed';
-              row.innerHTML = '<div><strong>' + (d.article.descripcion || 'Artículo') + '</strong><small>' + (d.article.codigo || d.article.serie || 'Sin código') + '</small></div><span class="state">✓ Revisado</span>';
-              list.appendChild(row);
-            }
-            show('ok', rd.message || 'Ubicación reasignada correctamente.');
-            update();
-          } else {
-            show('danger', rd.message || 'No se pudo reasignar.');
-          }
-        }
+        const assigned = d.assigned_employee || d.employee || 'sin empleado asignado';
+        show('warning', 'Este artículo está asignado a ' + assigned + ' y no pertenece a este resguardo.');
       }
       return;
     }
@@ -245,6 +221,13 @@ document.getElementById('manualForm').addEventListener('submit', (e) => {
 update();
 
 if (window.Html5Qrcode) {
+  const NO_DETECTION_TIMEOUT = 8000;
+  let noDetectionTimer = null;
+  const armTimer = () => {
+    clearTimeout(noDetectionTimer);
+    noDetectionTimer = setTimeout(() => show('warning', 'No se detecta ningún código. Acerca la cámara, mejora la luz o escribe el código manualmente.'), NO_DETECTION_TIMEOUT);
+  };
+
   const scanner = new Html5Qrcode('reader', {
     formatsToSupport: [
       Html5QrcodeSupportedFormats.QR_CODE,
@@ -256,41 +239,19 @@ if (window.Html5Qrcode) {
       Html5QrcodeSupportedFormats.UPC_E,
       Html5QrcodeSupportedFormats.ITF
     ],
-    experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+    useBarCodeDetectorIfSupported: true
   });
-
-  const NO_DETECTION_TIMEOUT = 8000; // ms sin detectar nada antes de avisar
-  let noDetectionTimer = null;
-  let scanning = false;
-
-  function armNoDetectionTimer() {
-    clearTimeout(noDetectionTimer);
-    noDetectionTimer = setTimeout(() => {
-      if (scanning) {
-        show('warning', 'No se detecta ningún código. Acerca más el artículo a la cámara o mejora la iluminación.');
-        armNoDetectionTimer(); // sigue intentando y vuelve a avisar si pasa otra vez
-      }
-    }, NO_DETECTION_TIMEOUT);
-  }
 
   scanner.start(
     { facingMode: 'environment' },
-    { fps: 12, qrbox: { width: 300, height: 200 }, aspectRatio: 1.7777778 },
+    { fps: 12, qrbox: { width: 300, height: 200 }, aspectRatio: 16 / 9 },
     (text) => {
-      scanning = false;
       clearTimeout(noDetectionTimer);
       scanner.pause(true);
-      lookup(text).finally(() => setTimeout(() => {
-        scanner.resume();
-        scanning = true;
-        armNoDetectionTimer();
-      }, 1200));
+      lookup(text).finally(() => setTimeout(() => { scanner.resume(); armTimer(); }, 1200));
     },
-    () => {} // frame sin coincidencia: normal, se ignora
-  ).then(() => {
-    scanning = true;
-    armNoDetectionTimer();
-  }).catch(() => {
+    () => {}
+  ).then(armTimer).catch(() => {
     show('warning', 'No se pudo abrir la cámara. Usa localhost o HTTPS y concede permiso.');
   });
 } else {
