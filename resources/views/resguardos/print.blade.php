@@ -11,7 +11,9 @@
   .print-bar a, .print-bar button { font: inherit; padding: 8px 14px; border: 1px solid #1d4ed8; background: #1d4ed8; color: #fff; border-radius: 6px; cursor: pointer; text-decoration: none; }
   .print-bar a { background: #fff; color: #1d4ed8; }
   .sheet { background: #fff; width: 297mm; min-height: 210mm; margin: 12px auto; padding: 10mm; }
-  h1 { text-align: center; font-size: 13pt; margin: 0 0 10px; }
+  .encabezado { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .encabezado img { height: 18mm; width: auto; }
+  .encabezado h1 { flex: 1; text-align: center; font-size: 13pt; margin: 0 10px; }
   .meta { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
   .meta td { padding: 3px 6px; font-size: 9pt; }
   .meta .k { font-weight: bold; width: 90px; }
@@ -44,7 +46,11 @@
 @endphp
 
 <div class="sheet">
-  <h1>RELACIÓN DE MOBILIARIO Y EQUIPO DE CÓMPUTO</h1>
+  <div class="encabezado">
+    <img src="{{ asset('img/logo-tecnologico.png') }}" alt="Tecnológico Superior de Jalisco">
+    <h1>RELACIÓN DE MOBILIARIO Y EQUIPO DE CÓMPUTO</h1>
+    <img src="{{ asset('img/logo-tecnm.png') }}" alt="Logo institucional">
+  </div>
 
   <table class="meta">
     <tr><td class="k">RESPONSABLE</td><td class="v">{{ $nombreEmp }}</td><td></td><td class="fecha-k">FECHA</td><td class="v" style="width:110px">{{ \Carbon\Carbon::parse($resguardo->Fecha_Firma ?? now())->format('d/m/Y') }}</td></tr>
@@ -66,7 +72,12 @@
           <td class="c-id">{{ $i + 1 }}</td>
           <td>{{ $a->Codigo_Barras ?: ($a->N_Serie ?: 'SIN ETIQUETA') }}</td>
           <td>{{ mb_strtoupper($a->categoria->Nombre ?? '') }}</td>
-          <td>{{ mb_strtoupper($a->Descripcion) }}@if($a->marca) MARCA: {{ mb_strtoupper($a->marca->Nombre) }}@endif @if($a->modelo), MODELO: {{ mb_strtoupper($a->modelo->Nombre) }}@endif @if($a->N_Serie), S: {{ $a->N_Serie }}@endif</td>
+          <td>{{ mb_strtoupper(collect([
+              $a->Descripcion,
+              $a->marca ? 'MARCA: '.$a->marca->Nombre : null,
+              $a->modelo ? 'MODELO: '.$a->modelo->Nombre : null,
+              $a->N_Serie ? 'S: '.$a->N_Serie : null,
+            ])->filter()->implode(', ')) }}</td>
           <td>{{ mb_strtoupper($a->ubicacion->Nombre ?? '') }}</td>
           <td class="c-est">{{ $estados[$a->Estado] ?? mb_strtoupper($a->Estado) }}</td>
           <td>{{ $a->Comentarios ?: $a->Notas }}@if($it->Comentarios) {{ $a->Comentarios || $a->Notas ? '· ' : '' }}{{ $it->Comentarios }}@endif @if(!$it->Revisado) · NO REVISADO @endif</td>
