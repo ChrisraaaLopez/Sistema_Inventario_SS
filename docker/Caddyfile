@@ -1,0 +1,13 @@
+{
+	# El certificado es el generado con mkcert; Caddy no pide certificados a internet
+	auto_https disable_redirects
+}
+
+{$SERVER_NAME} {
+	tls /certs/inventario.pem /certs/inventario-key.pem
+	encode gzip
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy app:80
+}
