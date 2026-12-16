@@ -1,0 +1,60 @@
+services:
+  app:
+    build: .
+    image: inventario-app
+    container_name: inventario_app
+    restart: unless-stopped
+    env_file: .env.docker
+    environment:
+      TZ: America/Mexico_City
+    # Solo accesible desde el propio servidor (pruebas). Los usuarios entran por HTTPS (proxy).
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - app_storage:/var/www/html/storage
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://localhost/up') === false ? 1 : 0);"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  db:
+    image: mysql:8.0
+    container_name: inventario_db
+    restart: unless-stopped
+    env_file: .env.docker
+    environment:
+      TZ: America/Mexico_City
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    # El puerto 3306 NO se publica: solo la aplicación puede llegar a la base de datos.
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  proxy:
+    image: caddy:2-alpine
+    container_name: inventario_proxy
+    restart: unless-stopped
+    env_file: .env.docker
+    ports:
+      - "443:443"
+    depends_on:
+      app:
+        condition: service_healthy
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./docker/certs:/certs:ro
+      - caddy_data:/data
+
+volumes:
+  db_data:
+  app_storage:
+  caddy_data:

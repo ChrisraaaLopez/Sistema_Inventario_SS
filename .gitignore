@@ -4,3 +4,5 @@
 dist/
 /public/storage
 .phpunit.result.cache
+.env.docker
+docker/certs/*.pem

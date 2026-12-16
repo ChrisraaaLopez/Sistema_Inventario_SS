@@ -1,0 +1,4 @@
+# Certificados y llaves privadas: nunca se suben al repositorio
+*.pem
+*.key
+!.gitkeep
